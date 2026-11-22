@@ -3,6 +3,7 @@
 GeoRDF2Vec is an extension of RDF2Vec that accounts for geographical distances between objects in embeddings. This is a modification of RDF2Vec that applies weights depending on these distances. Our project goal is to evaluate different methods for computing such embeddings, and evaluate them on KGBench or GEval, like the [GeoRDF2Vec paper](https://arxiv.org/abs/2504.17099).
 
 Detailed notes on the benchmarks: [KGBench](docs/eda/kgbench.md), [GEval](docs/eda/geval.md), [GeoNames](docs/eda/geonames.md).
+Selected methods and tools: [docs/tools.md](docs/tools.md). Preprocessing: [docs/preprocessing.md](docs/preprocessing.md).
 
 ## Data
 
@@ -17,7 +18,26 @@ We do not store any datasets in this repository.
 ## Run
 
 - `git submodule update --init --recursive` to download submodules
-- `uv sync` to install dependencies.
+- `uv sync` to install dependencies (the lock file needs a recent uv: `uv self update`).
+- `uv run pytest` runs the tool demos in [`tests/`](tests) (offline, ~30 s); see [docs/tools.md](docs/tools.md).
+
+### Preprocessing
+
+Every dataset is prepared into the same format in `data/processed/<name>/`
+(triples, WGS84 geometries, evaluation tasks, manifest); the decisions are in
+[docs/preprocessing.md](docs/preprocessing.md).
+
+- `uv run python -m lemb_bench.prepare_kgbench --dataset dmg777k`
+- `uv run python -m lemb_bench.prepare_geonames`
+- `uv run python -m lemb_bench.prepare_dbpedia -d path/to/dbpedia/dump` (after `scripts/dbpedia_download.sh path/to/dbpedia/dump`)
+
+### Embeddings and evaluation
+
+- RDF2Vec: `uv run python -m lemb_bench.rdf2vec data/processed/dmg777k -o out/embeddings/dmg777k/rdf2vec`
+- GeoRDF2Vec: the same with `--geo` (why we re-implemented it: [docs/algorithms/GeoRDF2Vec.md](docs/algorithms/GeoRDF2Vec.md#problems-in-geo_rdf2vecpy-pinned-commit-81ab81b))
+- Scores on dmg777k and GeoNames: `uv run python -m lemb_bench.evaluate data/processed/dmg777k -e out/embeddings/dmg777k/rdf2vec/embeddings.txt`
+  (`--random 200` instead of `-e` for the random baseline)
+- Scores on DBpedia with GEval: `uv run python -m lemb_bench.run_geval -e out/embeddings/dbpedia/rdf2vec/embeddings.txt -o out/geval/rdf2vec`
 
 ### EDA reports
 
@@ -29,7 +49,7 @@ Summary of each KGBench dataset (size, classes, splits, sample triples):
 
 #### GEval
 
-- Download DBpedia dump (only once, ~12GB): `scripts/dbpedia_download.sh path/to/dbpedia/dump`
+- Download DBpedia dump (only once, ~12GB): `bash scripts/dbpedia_download.sh path/to/dbpedia/dump`
 - Generate EDA report (graph statistics, geographic coverage, label distributions): `uv run python -m lemb_bench.eda_geval -d path/to/dbpedia/dump -o out`
 
 #### GeoNames

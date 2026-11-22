@@ -6,6 +6,7 @@ the original implementation has been run successfully on its original data.
 
 | Method | Test owner | Official implementation | Original run | Embedding export | KGBench/GEval integration | Integration difficulty |
 | --- | --- | --- | --- | --- | --- | --- |
+| GeoRDF2Vec (and RDF2Vec) | swsn-benchmark team | [MartinBoeckling/GeoRDF2Vec](https://github.com/MartinBoeckling/GeoRDF2Vec) | Data preparation and training start, but training uses an exhausted iterator, so the vectors stay random; walks and weighting do not scale | `lemb_bench.rdf2vec` re-implements it (checked against the original by `tests/test_rdf2vec.py`) and writes GEval-format vectors | Runs on the prepared dmg777k, DBpedia/GEval and GeoNames datasets | Medium |
 | SE-KGE | swsn-benchmark team | [gengchenmai/se-kge](https://github.com/gengchenmai/se-kge) | Validated through 3,000 iterations on DBGeo; full upstream run is still in progress | Exported from the checkpoint as 25,980 entity vectors in 7 types, dimension 64 | `dmg777k` typed graph/one-edge adapter generated and loaded by Python 2.7; geographic training/evaluation remains | High |
 | HAML | swsn-benchmark team | [LawrenceXieZ/HAML](https://github.com/LawrenceXieZ/HAML) | CPU smoke test on a synthetic AIFB link split succeeded; clean upstream checkout is incomplete | Exported 8,285 graph-conditioned vectors of dimension 16 from the smoke checkpoint | AIFB and `dmg777k` conversion adapters validated; official evaluation remains | High |
 

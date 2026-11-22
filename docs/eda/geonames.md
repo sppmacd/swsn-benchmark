@@ -263,6 +263,9 @@ records touched in 2015.
 
 ## Candidate evaluation tasks
 
+The first two are implemented by `lemb_bench.prepare_geonames`, on a graph
+that leaves out everything listed below (see [../preprocessing.md](../preprocessing.md#geonames-poland)).
+
 GEval and KGBench ship labels from outside the graph; GeoNames does not, so
 tasks have to be built from attributes in `entities.csv`, and the target must be
 removed from the graph with `--exclude-predicate`. Note what else leaks it:

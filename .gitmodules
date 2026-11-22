@@ -3,7 +3,7 @@
 	url = https://github.com/MartinBoeckling/GeoRDF2Vec.git
 [submodule "submodules/Evaluation-Framework"]
 	path = submodules/Evaluation-Framework
-	url = git@github.com:sppmacd/Evaluation-Framework.git
+	url = https://github.com/sppmacd/Evaluation-Framework.git
 	branch = master
 [submodule "submodules/HAML"]
 	path = submodules/HAML

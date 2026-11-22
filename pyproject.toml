@@ -6,6 +6,7 @@ dependencies = [
     "gensim>=4.4.0",
     "geopandas>=1.2.0",
     "geopy>=2.5.0",
+    "h5py>=3.12",
     "igraph>=1.0.0",
     "kgbench-loader>=0.2.0",
     "matplotlib>=3.11.2",
@@ -15,3 +16,13 @@ dependencies = [
     "shapely>=2.2.0",
     "tqdm>=4.70.1",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

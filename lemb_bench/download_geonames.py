@@ -1,5 +1,3 @@
-"""Download GeoNames dump files (pinned Internet Archive snapshots by default)."""
-
 import argparse
 import sys
 from pathlib import Path

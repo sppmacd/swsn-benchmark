@@ -1,17 +1,3 @@
-"""GeoNames gazetteer: reproducible download and conversion to a knowledge graph.
-
-GeoNames (https://www.geonames.org, CC BY 4.0) publishes its gazetteer as
-tab-separated dump files at https://download.geonames.org/export/dump/. Those
-files are regenerated every day, so by default we download copies archived by
-the Internet Archive, pinned by capture time and SHA-256 in
-``geonames_snapshots.json`` (the same approach as ``scripts/dbpedia_download.sh``).
-
-The graph mirrors the RDF that GeoNames serves for every feature at
-``https://sws.geonames.org/<geonameid>/about.rdf``, restricted to what the dump
-files contain, plus one ``geo:asWKT`` point per feature, because GeoRDF2Vec
-finds geometries by matching WKT in node labels. See docs/eda/geonames.md.
-"""
-
 import base64
 import csv
 import hashlib
@@ -107,8 +93,7 @@ class SnapshotError(RuntimeError):
 
 
 class Feature(NamedTuple):
-    """One row of a GeoNames dump file (the 'geoname' table in readme.txt)."""
-
+    
     geonameid: str
     name: str
     asciiname: str
@@ -191,11 +176,6 @@ def _retrying(action, what: str):
 
 def _download(url: str, destination: Path, expected_sha256: str | None = None,
               expected_sha1: str | None = None) -> tuple[str, int]:
-    """Stream ``url`` to ``destination``, replacing it only once the bytes verify.
-
-    ``expected_sha1`` is base32-encoded, the format of the Wayback CDX digest.
-    Returns the SHA-256 (hex) and size of the downloaded file.
-    """
     partial = destination.with_name(destination.name + ".part")
 
     def attempt():
@@ -234,7 +214,6 @@ def _download(url: str, destination: Path, expected_sha256: str | None = None,
 
 
 def check_archive(path: Path, name: str) -> None:
-    """Reject a ``<stem>.zip`` download that is not a zip holding ``<stem>.txt``."""
     if not name.endswith(".zip"):
         return
     member = name.removesuffix(".zip") + ".txt"
@@ -246,7 +225,6 @@ def check_archive(path: Path, name: str) -> None:
 
 
 def generated_on(path: Path) -> str | None:
-    """Date GeoNames wrote the dump, taken from the zip member timestamp."""
     if path.suffix != ".zip":
         return None
     with zipfile.ZipFile(path) as archive:
@@ -255,7 +233,6 @@ def generated_on(path: Path) -> str | None:
 
 
 def latest_capture(name: str) -> tuple[str, str] | None:
-    """Newest Wayback Machine capture of a dump file as (timestamp, base32 SHA-1)."""
     query = urllib.parse.urlencode({
         "url": dump_url(name).split("://", 1)[1],
         "output": "json",
@@ -289,7 +266,6 @@ def _record(raw_dir: Path, name: str, entry: dict) -> None:
 
 
 def check_pinned(names: Iterable[str], snapshots: dict) -> None:
-    """Fail before downloading anything if some file has no pinned snapshot."""
     missing = [name for name in names if name not in snapshots]
     if not missing:
         return
@@ -307,11 +283,6 @@ def check_pinned(names: Iterable[str], snapshots: dict) -> None:
 
 def fetch(name: str, raw_dir: Path, source: str = "archive", force: bool = False,
           snapshots: dict | None = None) -> dict:
-    """Download one dump file into ``raw_dir`` and record where it came from.
-
-    ``source="archive"`` uses the pinned snapshot and skips files that already
-    match it; ``source="geonames"`` always downloads today's version.
-    """
     raw_dir.mkdir(parents=True, exist_ok=True)
     path = raw_dir / name
     if source == "archive":
@@ -337,10 +308,6 @@ def fetch(name: str, raw_dir: Path, source: str = "archive", force: bool = False
 
 
 def pin(names: Iterable[str], raw_dir: Path, snapshots_path: Path = SNAPSHOTS_FILE) -> list[str]:
-    """Pin the newest Wayback capture of each unpinned file and download it.
-
-    Returns the newly pinned names; files that already have a pin are left alone.
-    """
     snapshots = load_snapshots(snapshots_path)
     raw_dir.mkdir(parents=True, exist_ok=True)
     pinned = []
@@ -399,7 +366,6 @@ def ensure_downloaded(subsets: Iterable[str], data_dir: Path) -> dict:
 
 
 def iter_features(path: Path) -> Iterator[Feature]:
-    """Stream the rows of a dump archive such as PL.zip without extracting it."""
     member = path.stem + ".txt"
     with zipfile.ZipFile(path) as archive, archive.open(member) as raw:
         lines = io.TextIOWrapper(raw, encoding="utf-8", newline="")
@@ -413,7 +379,6 @@ def iter_features(path: Path) -> Iterator[Feature]:
 
 
 def load_features(subsets: Iterable[str], raw_dir: Path) -> list[Feature]:
-    """Read the given subsets; a feature listed in several of them is kept once."""
     features, seen = [], set()
     for subset in subsets:
         for feature in iter_features(raw_dir / subset_file(subset)):
@@ -424,7 +389,6 @@ def load_features(subsets: Iterable[str], raw_dir: Path) -> list[Feature]:
 
 
 def read_feature_codes(path: Path) -> dict[str, tuple[str, str]]:
-    """Map 'P.PPL' -> (name, description) from featureCodes_en.txt."""
     codes = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         parts = line.split("\t")
@@ -434,13 +398,6 @@ def read_feature_codes(path: Path) -> dict[str, tuple[str, str]]:
 
 
 def read_hierarchy_parents(path: Path, ids: set[str]) -> dict[str, tuple[str, ...]]:
-    """Map each child in ``ids`` to its parents from the non-ADM edges of hierarchy.zip.
-
-    'ADM' edges restate the admin codes, which we resolve directly. The other
-    edges were entered by users (e.g. a city district or a hotel -> its city,
-    a country -> the EU) and are what sws.geonames.org publishes as
-    gn:parentFeature. Parents may lie outside ``ids``; GeoNamesGraph drops those.
-    """
     parents: dict[str, set[str]] = {}
     with zipfile.ZipFile(path) as archive, archive.open("hierarchy.txt") as raw:
         lines = io.TextIOWrapper(raw, encoding="utf-8", newline="")
@@ -474,7 +431,6 @@ def compact(iri: str) -> str:
 
 
 def admin_level(feature: Feature) -> int | None:
-    """1-5 for ADM1-ADM5 features, None otherwise (including ADMnH and ADMD)."""
     return ADMIN_FEATURE_CODES.get(feature.feature_code) if feature.feature_class == "A" else None
 
 
@@ -494,14 +450,6 @@ class Parents:
 
 
 class GeoNamesGraph:
-    """Resolves GeoNames parents and emits the triples of each feature.
-
-    As described in the dump's readme, the admin parent of a feature is the
-    ADMn feature with the same country code and admin1..adminN codes. As on
-    sws.geonames.org, gn:parentFeature is the hierarchy.zip parent(s) when
-    there are any, else the deepest admin parent, else the country. Parents
-    are only resolved within the loaded features, so no edge leaves the graph.
-    """
 
     def __init__(self, features: list[Feature], hierarchy_parents: dict[str, tuple[str, ...]] | None = None):
         self.features = features
@@ -535,7 +483,6 @@ class GeoNamesGraph:
         own_level = admin_level(feature)
         adm = {}
         for level in ADMIN_LEVELS:
-            # An ADMn feature is not its own parent, nor a child of lower levels.
             if own_level is not None and level >= own_level:
                 break
             key = admin_key(feature, level)
@@ -546,8 +493,6 @@ class GeoNamesGraph:
         if country == feature.geonameid:
             country = None
         if feature.geonameid in self.hierarchy_parents:
-            # Falling back to the admin parent here would state a parent that
-            # GeoNames does not publish, so outside parents leave no edge.
             loaded = tuple(p for p in self.hierarchy_parents[feature.geonameid] if p in self.ids)
             return Parents(country, adm, loaded, "hierarchy" if loaded else "hierarchy-outside")
         if adm:
@@ -568,7 +513,6 @@ class GeoNamesGraph:
                 yield subject, FEATURE_CODE, f"{GN_CODES}{feature.feature_class}.{feature.feature_code}"
         if feature.country_code:
             yield subject, COUNTRY_CODE, feature.country_code
-        # GeoNames uses 0 for an unknown population and omits it from its RDF.
         if feature.population not in ("", "0"):
             yield subject, POPULATION, feature.population
         if feature.latitude and feature.longitude:

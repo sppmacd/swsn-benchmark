@@ -1,18 +1,3 @@
-"""Convert GeoNames dump files into a triple CSV and an entity table.
-
-Writes to the output directory:
-
-- triples.csv: subject,predicate,object (the format of export_kgbench and the
-  input format of GeoRDF2Vec), mirroring https://sws.geonames.org/<id>/about.rdf
-  plus one geo:asWKT point per feature;
-- entities.csv: one row per feature with its attributes and resolved parents
-  (parent_feature may list several IRIs separated by ';'), a source for
-  evaluation labels and coordinates;
-- manifest.json: input snapshots, options, counts and output SHA-256.
-
-Missing input files are downloaded from the pinned snapshots first.
-"""
-
 import argparse
 import csv
 import json

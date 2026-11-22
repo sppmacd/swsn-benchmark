@@ -1,10 +1,3 @@
-"""Exploratory data analysis of the GeoNames knowledge graph.
-
-Statistics are computed on exactly the graph that export_geonames writes, plus
-the dump columns that are candidate labels. Writes results.json, report.md and
-figures to the output directory. See docs/eda/geonames.md for the discussion.
-"""
-
 import argparse
 import json
 import math
