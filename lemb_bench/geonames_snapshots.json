@@ -1,0 +1,20 @@
+{
+  "description": "Pinned Internet Archive captures of https://download.geonames.org/export/dump/<file>, downloaded from https://web.archive.org/web/<wayback_timestamp>id_/<that url> and checked against sha256. Add files with `uv run python -m lemb_bench.download_geonames --pin --subsets <SUBSET ...>`.",
+  "files": {
+    "PL.zip": {
+      "wayback_timestamp": "20261016200932",
+      "sha256": "916b199ba40ea293ed6cf7076f294e1d37845764b1c7d80c2142c1ecb83d8838",
+      "bytes": 2018209
+    },
+    "featureCodes_en.txt": {
+      "wayback_timestamp": "20251112192119",
+      "sha256": "d44f129c1cffdeabf759c99fe7ea5b84f615c7f3e7366fb76ccf990f408f6af7",
+      "bytes": 58642
+    },
+    "hierarchy.zip": {
+      "wayback_timestamp": "20260629192811",
+      "sha256": "790fb7ee720e4723eb43fb19425f85991bcb0dadb428f223dfd461f9a2f992c9",
+      "bytes": 2130200
+    }
+  }
+}
