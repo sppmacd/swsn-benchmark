@@ -95,13 +95,13 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    excluded = {expand(name) for name in args.exclude_predicate}
-    unknown = excluded.difference(PREDICATES)
+    unknown = [name for name in args.exclude_predicate if expand(name) not in PREDICATES]
     if unknown:
         parser.error(
-            f"unknown predicate(s) {', '.join(sorted(unknown))}; choose from "
+            f"unknown predicate(s) {', '.join(unknown)}; choose from "
             + ", ".join(compact(predicate) for predicate in PREDICATES)
         )
+    excluded = {expand(name) for name in args.exclude_predicate}
 
     output_dir = args.output_dir or args.data_dir / "_".join(args.subsets)
     raw_dir = args.data_dir / "raw"

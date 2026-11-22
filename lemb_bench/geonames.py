@@ -219,26 +219,30 @@ def _download(url: str, destination: Path, expected_sha256: str | None = None,
         return sha256.hexdigest(), base64.b32encode(sha1.digest()).decode("ascii"), size
 
     sha256, sha1, size = _retrying(attempt, url)
-    for expected, actual, kind in ((expected_sha256, sha256, "SHA-256"), (expected_sha1, sha1, "SHA-1")):
-        if expected is not None and actual != expected:
-            partial.unlink(missing_ok=True)
-            raise SnapshotError(
-                f"{kind} mismatch for {url}\n  expected: {expected}\n  actual:   {actual}"
-            )
+    try:
+        for expected, actual, kind in ((expected_sha256, sha256, "SHA-256"), (expected_sha1, sha1, "SHA-1")):
+            if expected is not None and actual != expected:
+                raise SnapshotError(
+                    f"{kind} mismatch for {url}\n  expected: {expected}\n  actual:   {actual}"
+                )
+        check_archive(partial, destination.name)
+    except SnapshotError:
+        partial.unlink(missing_ok=True)
+        raise
     os.replace(partial, destination)
     return sha256, size
 
 
-def check_archive(path: Path) -> None:
-    """Reject anything that is not a zip holding the expected <stem>.txt member."""
-    if path.suffix != ".zip":
+def check_archive(path: Path, name: str) -> None:
+    """Reject a ``<stem>.zip`` download that is not a zip holding ``<stem>.txt``."""
+    if not name.endswith(".zip"):
         return
-    member = path.stem + ".txt"
+    member = name.removesuffix(".zip") + ".txt"
     try:
         with zipfile.ZipFile(path) as archive:
             archive.getinfo(member)
     except (zipfile.BadZipFile, KeyError) as error:
-        raise SnapshotError(f"{path} is not a GeoNames archive containing {member} ({error})") from error
+        raise SnapshotError(f"{name} is not a GeoNames archive containing {member} ({error})") from error
 
 
 def generated_on(path: Path) -> str | None:
@@ -290,13 +294,14 @@ def check_pinned(names: Iterable[str], snapshots: dict) -> None:
     if not missing:
         return
     subsets = " ".join(name.removesuffix(".zip") for name in missing if name not in SHARED_FILES)
+    option = f" --subsets {subsets}" if subsets else ""
     raise SnapshotError(
         f"no pinned snapshot for {', '.join(missing)} in "
         f"{SNAPSHOTS_FILE.relative_to(REPO_ROOT).as_posix()}.\n"
         "  Pin the newest Internet Archive capture (then commit the snapshots file):\n"
-        f"    uv run python -m lemb_bench.download_geonames --pin --subsets {subsets}\n"
+        f"    uv run python -m lemb_bench.download_geonames --pin{option}\n"
         "  or download today's version from geonames.org (not reproducible by others):\n"
-        f"    uv run python -m lemb_bench.download_geonames --source geonames --subsets {subsets}"
+        f"    uv run python -m lemb_bench.download_geonames --source geonames{option}"
     )
 
 
@@ -325,7 +330,6 @@ def fetch(name: str, raw_dir: Path, source: str = "archive", force: bool = False
         sha256, size = _download(url, path)
     else:
         raise ValueError(f"unknown source {source!r}")
-    check_archive(path)
     entry = {"source": source, "url": url, "sha256": sha256, "bytes": size,
              "retrieved": date.today().isoformat()}
     _record(raw_dir, name, entry)
@@ -354,7 +358,6 @@ def pin(names: Iterable[str], raw_dir: Path, snapshots_path: Path = SNAPSHOTS_FI
         url = archive_url(name, timestamp)
         print(f"{name}: pinning snapshot {timestamp}")
         sha256, size = _download(url, raw_dir / name, expected_sha1=sha1)
-        check_archive(raw_dir / name)
         snapshots[name] = {"wayback_timestamp": timestamp, "sha256": sha256, "bytes": size}
         save_snapshots(snapshots, snapshots_path)
         _record(raw_dir, name, {"source": "archive", "url": url, "sha256": sha256, "bytes": size,

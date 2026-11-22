@@ -28,6 +28,17 @@ is not claimed to be a complete SE-KGE input format: SE-KGE also expects
 pickled graph structures, typed node maps, split/query files, and geographic
 metadata.
 
+GeoNames is exported in the same `subject,predicate,object` format, with one
+WKT point per feature and an entity table with coordinates (see
+[`../eda/geonames.md`](../eda/geonames.md)):
+
+```text
+uv run python -m lemb_bench.export_geonames --subsets PL
+```
+
+The adapters below read KGBench through `kgbench-loader` and do not accept this
+CSV yet.
+
 The first-stage `dmg777k → SE-KGE` compatibility adapter can be generated with:
 
 ```text
