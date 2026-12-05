@@ -251,3 +251,41 @@ exported vectors with the GEval label files.
   benchmark-defined coordinate and negative-sampling policy, decide how to
   transform the RD geometries, run a deliberately separate SE-KGE training
   experiment, and evaluate vectors only after confirming identifier coverage.
+
+## 8. In `./run-experiments`
+
+`./run-experiments --algorithms se-kge` converts any prepared dataset
+(`data/processed/<name>`) and trains SE-KGE in its Python 2.7 environment
+([`lemb_bench/se_kge.py`](../../lemb_bench/se_kge.py),
+[`scripts/algorithms/se_kge_train.py`](../../scripts/algorithms/se_kge_train.py)).
+Tell it where that environment is ([`lemb_bench/legacy.py`](../../lemb_bench/legacy.py)):
+
+```bash
+export SE_KGE_PYTHON="conda run --no-capture-output -n se-kge python"
+export SE_KGE_ROOT=~/se-kge
+./run-experiments --datasets dummy --algorithms se-kge    # about 15 s
+```
+
+On Windows with the environment in WSL, use
+`SE_KGE_PYTHON="wsl -d Ubuntu -- /home/<user>/miniconda3/envs/se-kge/bin/python"`
+and `SE_KGE_ROOT='~/se-kge'` in quotes (Git Bash rewrites values that start
+with `/`); paths are passed to WSL as `/mnt/<drive>/...`.
+
+- **Input** in the DBGeo format: one type per node (its first `rdf:type` class,
+  else `Entity` or `Literal`), both directions of the training triples, and 1%
+  of the triples (at most 2,000) held out each for validation and testing as
+  queries with one and with up to 100 negatives that are never a true answer.
+  `id2geo.pkl` holds WGS84 lon/lat of every node in `geometries.csv` and of every
+  WKT literal. This replaces the empty negatives and smoke-test split above.
+- **Settings:** the paper's full model (`dbgeo_geoqa_full.sh`) except
+  `--geo_info geo`, i.e. lon/lat in degrees with SE-KGE's radii for them
+  (360° to 0.0001°) instead of projected metres, and without `--geo_train`,
+  since no geographic queries exist for our datasets. Training stops when the
+  validation AUC converges or after 5 passes over the training edges (200 to
+  20,000 iterations of 2,048 queries).
+- **Vectors:** the trained encoder's output for each task entity: 64 learned
+  dimensions of its type and 64 encoding its location (a learned vector shared
+  by entities without one). `export_se_kge_embeddings.py` copies only the 64
+  learned dimensions.
+- **Checked** on the dummy dataset (validation AUC rises, test AUC 0.94, region
+  accuracy 1.0); the real benchmarks run in the experiments.

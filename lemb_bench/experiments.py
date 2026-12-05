@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from lemb_bench import evaluate as harness
+from lemb_bench import haml, se_kge
 from lemb_bench.geonames import REPO_ROOT
 from lemb_bench.rdf2vec import train
 from lemb_bench.unified import (
@@ -81,11 +82,14 @@ def random_vectors(dataset: Path, output_dir: Path, seed: int, walk_options: dic
 ALGORITHMS = {
     "rdf2vec": rdf2vec(geo=False),
     "geordf2vec": rdf2vec(geo=True),
+    # Trained in their own Python environments; see lemb_bench/legacy.py for the setup.
+    "se-kge": se_kge.run,
+    "haml": haml.run,
     "random": random_vectors,
     # A tiny RDF2Vec, only to check the pipeline quickly; not a result.
     "dummy": rdf2vec(geo=False, walks=10, depth=4, dimensions=16, epochs=2),
 }
-DEFAULT_ALGORITHMS = ("rdf2vec", "geordf2vec", "random")
+DEFAULT_ALGORITHMS = ("rdf2vec", "geordf2vec", "se-kge", "haml", "random")
 
 
 def write_embeddings(path: Path, index: dict[str, int], vectors: np.ndarray) -> None:

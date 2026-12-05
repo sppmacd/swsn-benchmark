@@ -38,7 +38,12 @@ writes `out/reports/summary.md` (mean ± std over seeds) and one report per run.
 
 - `./run-experiments --datasets dummy --algorithms dummy`: a synthetic dataset and a tiny RDF2Vec, checks the whole pipeline in seconds
 - `./run-experiments --datasets geonames_PL,dmg777k --algorithms rdf2vec,geordf2vec,random --seeds 15,16,17`
-- `./run-experiments`: everything (datasets `geonames_PL,dmg777k,dbpedia`, algorithms `rdf2vec,geordf2vec,random`, seed 15)
+- `./run-experiments`: everything (datasets `geonames_PL,dmg777k,dbpedia`, algorithms `rdf2vec,geordf2vec,se-kge,haml,random`, seed 15)
+
+`se-kge` and `haml` train in their own Python environments: set `SE_KGE_PYTHON`
+and `SE_KGE_ROOT`, and `HAML_PYTHON`, first ([SE-KGE](docs/algorithms/se-kge.md#8-in-run-experiments),
+[HAML](docs/algorithms/haml.md#10-in-run-experiments)); check them with
+`./run-experiments --datasets dummy --algorithms se-kge,haml`.
 
 Walks are undirected (every relation gets an inverse), never revisit a node and
 step into a node with probability proportional to 1/degree; `--paper-walks`

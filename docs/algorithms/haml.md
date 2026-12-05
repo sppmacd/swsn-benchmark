@@ -256,3 +256,33 @@ For a fair comparison with GeoRDF2Vec and SE-KGE, the benchmark still needs:
 - `dmg777k` conversion: **Implemented and validated; full training not
   tested**.
 - Official HAML-versus-GeoRDF2Vec/SE-KGE benchmark: **Not tested**.
+
+## 10. In `./run-experiments`
+
+`./run-experiments --algorithms haml` converts any prepared dataset
+(`data/processed/<name>`) and meta-trains HAML in its Python 3.7 environment
+([`lemb_bench/haml.py`](../../lemb_bench/haml.py),
+[`scripts/algorithms/haml_train.py`](../../scripts/algorithms/haml_train.py)).
+HAML runs in the run's own directory, so the submodule stays clean:
+
+```bash
+export HAML_PYTHON="conda run --no-capture-output -n haml python"   # HAML_ROOT defaults to submodules/HAML
+./run-experiments --datasets dummy --algorithms haml               # about 15 s
+```
+
+On Windows with the environment in WSL, use
+`HAML_PYTHON="wsl -d Ubuntu -- /home/<user>/miniconda3/envs/haml/bin/python"`.
+
+- **Input:** `data/kg.pkl` written directly, as by the KGBench adapter (no
+  leakage); 1% of the triples (at most 2,000) held out each for validation and
+  testing, with every node and relation keeping a training triple.
+- **Settings:** TransE, 64 dimensions, 2 RGCN layers with 4 bases, CPU
+  (`HAML_GPU` changes it), 2 meta-training epochs over one sampled subgraph per
+  100 training triples (20 to 2,000), validation 5 times per run.
+- **Vectors:** EntInit + RGCN representations of the training graph from the
+  best checkpoint (`export_haml_embeddings.py`).
+- **Expect:** HAML has no entity embedding table and no coordinate input; an
+  entity's vector comes from the relation types around it and its neighbours.
+  On the dummy dataset, whose three regions have identical structure, it
+  therefore cannot tell them apart (region accuracy 0.13 on 24 test towns,
+  random vectors 0.29), while SE-KGE and RDF2Vec can.
