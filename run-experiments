@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Run all experiments, or a chosen subset; see `./run-experiments --help`.
+#   ./run-experiments --datasets dummy --algorithms dummy              # quick check
+#   ./run-experiments --datasets geonames_PL --algorithms rdf2vec,geordf2vec --seeds 15,16,17
+# Output also goes to out/logs/experiments-<date>.log.
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p out/logs
+uv run python -u -m lemb_bench.experiments "$@" 2>&1 | tee -a "out/logs/experiments-$(date +%F).log"

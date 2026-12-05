@@ -31,7 +31,21 @@ Every dataset is prepared into the same format in `data/processed/<name>/`
 - `uv run python -m lemb_bench.prepare_geonames`
 - `uv run python -m lemb_bench.prepare_dbpedia -d path/to/dbpedia/dump` (after `scripts/dbpedia_download.sh path/to/dbpedia/dump`)
 
-### Embeddings and evaluation
+### Experiments
+
+`./run-experiments` trains and scores every dataset × algorithm combination and
+writes `out/reports/summary.md` (mean ± std over seeds) and one report per run.
+
+- `./run-experiments --datasets dummy --algorithms dummy`: a synthetic dataset and a tiny RDF2Vec, checks the whole pipeline in seconds
+- `./run-experiments --datasets geonames_PL,dmg777k --algorithms rdf2vec,geordf2vec,random --seeds 15,16,17`
+- `./run-experiments`: everything (datasets `geonames_PL,dmg777k,dbpedia`, algorithms `rdf2vec,geordf2vec,random`, seed 15)
+
+Walks are undirected (every relation gets an inverse), never revisit a node and
+step into a node with probability proportional to 1/degree; `--paper-walks`
+uses the directed walks of the GeoRDF2Vec paper instead. Existing embeddings
+are only re-scored; `--force` retrains them.
+
+### Embeddings and evaluation (single steps)
 
 - RDF2Vec: `uv run python -m lemb_bench.rdf2vec data/processed/dmg777k -o out/embeddings/dmg777k/rdf2vec`
 - GeoRDF2Vec: the same with `--geo` (why we re-implemented it: [docs/algorithms/GeoRDF2Vec.md](docs/algorithms/GeoRDF2Vec.md#problems-in-geo_rdf2vecpy-pinned-commit-81ab81b))

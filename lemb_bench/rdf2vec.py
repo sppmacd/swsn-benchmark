@@ -36,7 +36,16 @@ class Graph:
         self.source = codes[0::2].astype(np.int64)
         self.target = codes[1::2].astype(np.int64)
         predicate_codes, self.predicates = pd.factorize(triples["predicate"].to_numpy())
+        self.predicates = list(self.predicates)
         self.predicate = predicate_codes.astype(np.int64)
+
+    def make_undirected(self) -> None:
+        """Add the inverse of every edge, with its own predicate "<p>^-1", so walks can go both ways."""
+        count = len(self.predicates)
+        self.source, self.target = (np.concatenate([self.source, self.target]),
+                                    np.concatenate([self.target, self.source]))
+        self.predicate = np.concatenate([self.predicate, self.predicate + count])
+        self.predicates = self.predicates + [f"{predicate}^-1" for predicate in self.predicates]
 
     @classmethod
     def read(cls, path: Path) -> "Graph":
@@ -176,13 +185,59 @@ def min_max_weights(graph: Graph, distances: np.ndarray) -> np.ndarray:
     return np.exp(-scaled)
 
 
+def degree_penalty(graph: Graph, alpha: float) -> np.ndarray:
+    """Per-edge factor degree(target) ** -alpha, so walks rarely step into hubs.
+
+    Degree counts in- and outgoing edges; in an undirected graph each edge is
+    counted twice for both ends, which does not change the walk probabilities.
+    """
+    degree = np.bincount(graph.source, minlength=graph.size) + np.bincount(graph.target, minlength=graph.size)
+    return degree[graph.target].astype(np.float64) ** -alpha
+
+
+def avoid_visited(graph: Graph, weights: np.ndarray, order: np.ndarray, offsets: np.ndarray, counts: np.ndarray,
+                  rng: np.random.Generator, sample, nodes: np.ndarray, visited: np.ndarray,
+                  edges: np.ndarray, retries: int = 10) -> tuple[np.ndarray, np.ndarray]:
+    """Redraw the edges in `edges` that lead back into their walk's `visited` nodes.
+
+    Redrawing until an unvisited target comes up draws from the weights
+    restricted to unvisited targets. After `retries` rounds, the rare remaining
+    walks draw from their allowed edges directly. Returns the edges and a mask
+    of the walks that can go on (False: every neighbour already visited).
+    """
+    edges = edges.copy()
+    repeat = (visited == graph.target[edges][:, None]).any(axis=1)
+    repeat &= counts[nodes] > 1  # a single edge back is a dead end: no redraw needed
+    dead = (visited == graph.target[edges][:, None]).any(axis=1) & ~repeat
+    for _ in range(retries):
+        if not repeat.any():
+            break
+        redo = np.flatnonzero(repeat)
+        edges[redo] = sample(nodes[redo])
+        repeat[redo] = (visited[redo] == graph.target[edges[redo]][:, None]).any(axis=1)
+    for walk in np.flatnonzero(repeat):
+        node = nodes[walk]
+        candidates = order[offsets[node]:offsets[node + 1]]
+        allowed = candidates[~np.isin(graph.target[candidates], visited[walk])]
+        if len(allowed):
+            p = weights[allowed]
+            edges[walk] = rng.choice(allowed, p=p / p.sum())
+            repeat[walk] = False
+        else:
+            dead[walk] = True
+    return edges, ~dead
+
+
 def write_walks(graph: Graph, weights: np.ndarray, walks: int, depth: int, rng: np.random.Generator,
-                handle) -> int:
-    """Write `walks` weighted random walks from every node with outgoing edges.
+                handle, start_nodes: np.ndarray | None = None, acyclic: bool = False) -> int:
+    """Write `walks` weighted random walks from every start node with outgoing edges.
 
     Tokens are v<node> and p<predicate>, one walk per line (gensim LineSentence),
     like GeoRDF2Vec.predicate_generation: node, predicate, node, ... A walk
     stops early at a node without outgoing edges (igraph stuck="return").
+    start_nodes defaults to every node with outgoing edges. With acyclic, a walk
+    never revisits a node: each step is drawn among the edges to unvisited nodes
+    (in proportion to their weights), and the walk stops when there are none.
     """
     order = np.argsort(graph.source, kind="stable")
     counts = np.bincount(graph.source, minlength=graph.size)
@@ -191,21 +246,35 @@ def write_walks(graph: Graph, weights: np.ndarray, walks: int, depth: int, rng: 
     base = np.concatenate([[0.0], cumulative])[offsets[:-1]]
     total = cumulative[np.maximum(offsets[1:] - 1, 0)] - base
 
-    starts = np.repeat(np.flatnonzero(counts > 0), walks)
+    def sample(nodes: np.ndarray) -> np.ndarray:
+        targets = base[nodes] + rng.random(len(nodes)) * total[nodes]
+        positions = np.searchsorted(cumulative, targets, side="right")
+        positions = np.clip(positions, offsets[nodes], offsets[nodes + 1] - 1)
+        return order[positions]
+
+    if start_nodes is None:
+        start_nodes = np.flatnonzero(counts > 0)
+    starts = np.repeat(start_nodes[counts[start_nodes] > 0], walks)
     written = 0
     for chunk_start in range(0, len(starts), WALK_CHUNK):
         current = starts[chunk_start:chunk_start + WALK_CHUNK].copy()
         tokens = [[f"v{node}"] for node in current.tolist()]
         alive = np.arange(len(current))
-        for _ in range(depth):
+        if acyclic:
+            path = np.full((len(current), depth + 1), -1, dtype=np.int64)
+            path[:, 0] = current
+        for step in range(depth):
             alive = alive[counts[current[alive]] > 0]
             if not len(alive):
                 break
-            nodes = current[alive]
-            targets = base[nodes] + rng.random(len(nodes)) * total[nodes]
-            positions = np.searchsorted(cumulative, targets, side="right")
-            positions = np.clip(positions, offsets[nodes], offsets[nodes + 1] - 1)
-            edges = order[positions]
+            edges = sample(current[alive])
+            if acyclic:
+                edges, keep = avoid_visited(graph, weights, order, offsets, counts, rng, sample,
+                                            current[alive], path[alive, :step + 1], edges)
+                alive, edges = alive[keep], edges[keep]
+                if not len(alive):
+                    break
+                path[alive, step + 1] = graph.target[edges]
             current[alive] = graph.target[edges]
             for walk, predicate, node in zip(alive.tolist(), graph.predicate[edges].tolist(),
                                               graph.target[edges].tolist()):
@@ -217,30 +286,49 @@ def write_walks(graph: Graph, weights: np.ndarray, walks: int, depth: int, rng: 
 
 
 def train(dataset: Path, output_dir: Path, geo: bool, weighting: str, walks: int, depth: int, dimensions: int,
-          epochs: int, window: int, skip_gram: bool, cpus: int, seed: int, export_all: bool) -> dict:
+          epochs: int, window: int, skip_gram: bool, cpus: int, seed: int, export_all: bool,
+          undirected: bool = False, degree_alpha: float = 0.0, acyclic: bool = False) -> dict:
     started = time.time()
     graph = Graph.read(dataset / "triples.csv")
     info = {"nodes": graph.size, "edges": len(graph.source), "relation_types": len(graph.predicates)}
+    # Walks start from the subjects of the original triples, also in the undirected graph
+    # (not from literals such as WKT strings, which only become reachable both ways).
+    start_nodes = np.unique(graph.source)
 
     if geo:
+        # Geometries spread along edges in both directions anyway, so this runs on the original graph.
         points, geographic = propagate_geometries(graph)
         if not geographic:
             raise SystemExit("error: no WKT geometry in the graph; GeoRDF2Vec needs geo:asWKT literals")
+    if undirected:
+        graph.make_undirected()
+    if geo:
         distances, located = edge_distances(graph, points)
         weights = naive_weights(graph, distances, located) if weighting == "naive" else min_max_weights(graph, distances)
         info.update(geographic_nodes=geographic, located_nodes=int((~np.isnan(points[:, 0])).sum()),
                     located_edges=int(located.sum()))
     else:
         weights = np.ones(len(graph.source))
+    if degree_alpha:
+        weights = weights * degree_penalty(graph, degree_alpha)
+    info["walk_edges"] = len(graph.source)
+    print(f"graph: {info['nodes']} nodes, {info['walk_edges']} edges to walk ({time.time() - started:.0f}s)", flush=True)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
     with tempfile.TemporaryDirectory(dir=output_dir) as scratch:
         walk_file = Path(scratch) / "walks.txt"
+        phase = time.time()
         with walk_file.open("w", encoding="utf-8") as handle:
-            info["walks"] = write_walks(graph, weights, walks, depth, rng, handle)
+            info["walks"] = write_walks(graph, weights, walks, depth, rng, handle, start_nodes, acyclic)
+        info["walk_seconds"] = round(time.time() - phase, 1)
+        print(f"walks: {info['walks']} in {info['walk_seconds']}s "
+              f"({walk_file.stat().st_size / 2**20:.0f} MB)", flush=True)
+        phase = time.time()
         model = Word2Vec(corpus_file=str(walk_file), vector_size=dimensions, window=window, sg=int(skip_gram),
                          min_count=0, workers=cpus, epochs=epochs, seed=seed)
+        info["word2vec_seconds"] = round(time.time() - phase, 1)
+        print(f"word2vec: {info['word2vec_seconds']}s", flush=True)
 
     # GEval's TXT format: "<IRI> v1 v2 ...", whitespace separated, one entity per line.
     wanted = None if export_all else task_entities(dataset)
@@ -264,7 +352,8 @@ def train(dataset: Path, output_dir: Path, geo: bool, weighting: str, walks: int
         "method": "GeoRDF2Vec" if geo else "RDF2Vec",
         "parameters": {"geo": geo, "weighting": weighting if geo else None, "walks": walks, "depth": depth,
                        "dimensions": dimensions, "epochs": epochs, "window": window, "skip_gram": skip_gram,
-                       "cpus": cpus, "seed": seed},
+                       "cpus": cpus, "seed": seed, "undirected": undirected, "degree_penalty": degree_alpha,
+                       "acyclic": acyclic},
         **info,
         "seconds": round(time.time() - started, 1),
         "reproducible": cpus == 1 and os.environ.get("PYTHONHASHSEED") is not None,
@@ -289,10 +378,16 @@ def main() -> None:
     parser.add_argument("--cpus", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     parser.add_argument("--seed", type=int, default=15, help="seed for walks and word2vec (paper: 15)")
     parser.add_argument("--all", action="store_true", help="export all IRI nodes, not only task entities")
+    parser.add_argument("--undirected", action="store_true",
+                        help="add an inverse edge <p>^-1 for every edge, so walks go both ways (paper: directed)")
+    parser.add_argument("--degree-penalty", type=float, default=0.0, metavar="ALPHA",
+                        help="multiply the weight of a step into node v by degree(v)^-ALPHA (paper: 0, off)")
+    parser.add_argument("--acyclic", action="store_true", help="walks never revisit a node (paper: they may)")
     args = parser.parse_args()
 
     manifest = train(args.dataset, args.output_dir, args.geo, args.weighting, args.walks, args.depth, args.dimensions,
-                     args.epochs, args.window, args.skip_gram, args.cpus, args.seed, args.all)
+                     args.epochs, args.window, args.skip_gram, args.cpus, args.seed, args.all,
+                     args.undirected, args.degree_penalty, args.acyclic)
     print(f"{manifest['method']} on {manifest['dataset']}: {manifest['walks']} walks, "
           f"{manifest['embedded_entities']} vectors in {manifest['seconds']}s -> {args.output_dir / 'embeddings.txt'}")
 

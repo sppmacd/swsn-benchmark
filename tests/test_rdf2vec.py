@@ -23,6 +23,7 @@ from sklearn.preprocessing import MinMaxScaler
 from helpers import CITIES, EX, write_dataset
 from lemb_bench.rdf2vec import (
     Graph,
+    degree_penalty,
     edge_distances,
     min_max_weights,
     naive_weights,
@@ -160,6 +161,58 @@ def test_original_training_leaves_vectors_untrained():
     initial = model.wv["a"].copy()
     model.train(sentences, total_examples=model.corpus_count, epochs=10)
     assert not np.allclose(initial, model.wv["a"])
+
+
+def read_walks(graph, tmp_path, weights, **options):
+    walk_file = tmp_path / "walks.txt"
+    with walk_file.open("w") as handle:
+        write_walks(graph, weights, rng=np.random.default_rng(0), handle=handle, **options)
+    return [[graph.names[int(t[1:])] for t in line.split() if t[0] == "v"] for line in walk_file.read_text().splitlines()]
+
+
+def test_undirected_graph_has_inverse_edges(tmp_path):
+    root = write_dataset(tmp_path / "pair", [(EX + "a", R, EX + "b")])
+    graph = Graph.read(root / "triples.csv")
+    graph.make_undirected()
+    assert graph.predicates == [R, R + "^-1"]
+    walks = read_walks(graph, tmp_path, np.ones(2), walks=1, depth=1)
+    assert [EX + "b", EX + "a"] in walks  # b -> a along the inverse edge
+
+
+def test_acyclic_walks_never_revisit_a_node(tmp_path):
+    ring = [(EX + f"n{i}", R, EX + f"n{(i + 1) % 4}") for i in range(4)] + [(EX + "n0", R, EX + "n2")]
+    graph = Graph.read(write_dataset(tmp_path / "ring", ring) / "triples.csv")
+    graph.make_undirected()
+    weights = np.ones(len(graph.source))
+    cyclic = read_walks(graph, tmp_path, weights, walks=50, depth=8)
+    assert any(len(set(walk)) < len(walk) for walk in cyclic)
+    acyclic = read_walks(graph, tmp_path, weights, walks=50, depth=8, acyclic=True)
+    assert all(len(set(walk)) == len(walk) for walk in acyclic)
+    assert max(map(len, acyclic)) == 4  # every node once, then no way on
+
+
+def test_degree_penalty_steers_walks_away_from_hubs(tmp_path):
+    triples = [(EX + "s", R, EX + "hub"), (EX + "s", R, EX + "leaf")]
+    triples += [(EX + "hub", R, EX + f"x{i}") for i in range(20)]
+    graph = Graph.read(write_dataset(tmp_path / "hub", triples) / "triples.csv")
+    start = np.array([graph.names.index(EX + "s")])
+
+    def share_into_hub(weights):
+        walks = read_walks(graph, tmp_path, weights, walks=2000, depth=1, start_nodes=start)
+        return np.mean([walk[1] == EX + "hub" for walk in walks])
+
+    assert share_into_hub(np.ones(len(graph.source))) == pytest.approx(0.5, abs=0.05)
+    # degree(hub) = 21, degree(leaf) = 1: P(hub) = (1/21) / (1/21 + 1) = 0.045
+    assert share_into_hub(degree_penalty(graph, 1.0)) == pytest.approx(1 / 22, abs=0.02)
+
+
+@pytest.mark.parametrize("geo", [False, True], ids=["RDF2Vec", "GeoRDF2Vec"])
+def test_train_with_undirected_acyclic_degree_penalised_walks(tiny_dataset, tmp_path, geo):
+    manifest = train(tiny_dataset, tmp_path / "run", geo=geo, weighting="min_max_normalization", walks=20,
+                     depth=4, dimensions=16, epochs=5, window=5, skip_gram=False, cpus=1, seed=1, export_all=False,
+                     undirected=True, degree_alpha=1.0, acyclic=True)
+    assert manifest["walk_edges"] == 2 * manifest["edges"]
+    assert manifest["task_entities_without_vector"] == 0
 
 
 @pytest.mark.parametrize("geo", [False, True], ids=["RDF2Vec", "GeoRDF2Vec"])
