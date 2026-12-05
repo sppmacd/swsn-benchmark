@@ -161,6 +161,7 @@ def prepare(dump: Path, output_dir: Path, hops: int, geval_root: Path = GEVAL_RO
                 f"nodes {hops} hop(s) away are leaves (their own edges are not included)",
                 "duplicate triples (the two instance_types files overlap) are written once",
             ],
+            benchmark="GEval",  # lemb_bench.experiments scores it with GEval, whatever the directory is called
             hops=hops,
             seeds=len(seeds),
             frontier_sizes=frontier_sizes,

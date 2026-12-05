@@ -30,11 +30,17 @@ import pandas as pd
 from lemb_bench import evaluate as harness
 from lemb_bench.geonames import REPO_ROOT
 from lemb_bench.rdf2vec import train
-from lemb_bench.unified import GEOMETRY_PREDICATE, PROCESSED_DIR, DatasetWriter, point_wkt, task_entities
+from lemb_bench.unified import (
+    GEOMETRY_PREDICATE,
+    PROCESSED_DIR,
+    DatasetWriter,
+    point_wkt,
+    read_manifest,
+    task_entities,
+)
 
 OUT = REPO_ROOT / "out"
 DATASETS = ("geonames_PL", "dmg777k", "dbpedia")  # what runs by default; `dummy` only on request
-GEVAL_DATASETS = {"dbpedia"}
 PREPARE = {
     "geonames_PL": "uv run python -m lemb_bench.prepare_geonames",
     "dmg777k": "uv run python -m lemb_bench.prepare_kgbench --dataset dmg777k",
@@ -134,9 +140,22 @@ def dataset_dir(name: str) -> Path:
 # --- scoring and reports ---
 
 
+def uses_geval(dataset: Path) -> bool:
+    """Whether a prepared dataset is scored by GEval (DBpedia) rather than lemb_bench.evaluate.
+
+    Decided by its manifest, not by the directory name, so e.g. a DBpedia
+    prepared with --hops 1 into data/processed/dbpedia_1hop still goes to GEval.
+    Manifests written before the "benchmark" field are recognised by their GEval gold standards.
+    """
+    manifest = read_manifest(dataset)
+    if "benchmark" in manifest:
+        return manifest["benchmark"] == "GEval"
+    return "gold_standards" in manifest.get("sources", {})
+
+
 def score(name: str, dataset: Path, embeddings: Path, seed: int) -> Path:
     algorithm = embeddings.parent.parent.name
-    if name in GEVAL_DATASETS:
+    if uses_geval(dataset):
         from lemb_bench.run_geval import PAPER_TASKS, run
         return run(embeddings, OUT / "geval" / name / algorithm / f"seed{seed}", list(PAPER_TASKS))
     index, vectors = harness.read_embeddings(embeddings)
@@ -159,7 +178,9 @@ OUR_METRICS = ("accuracy", "macro_f1", "mcc", "rmse", "mae", "r2", "ari", "nmi")
 def score_rows(name: str, algorithm: str, seed: int) -> list[dict]:
     """One row per (task, metric) of one run: the test scores of lemb_bench.evaluate, or GEval's best model."""
     rows = []
-    if name in GEVAL_DATASETS:
+    if not (PROCESSED_DIR / name / "manifest.json").exists():  # not prepared: skipped above
+        return rows
+    if uses_geval(PROCESSED_DIR / name):
         for path in sorted((OUT / "geval" / name / algorithm / f"seed{seed}").glob("*_results.csv")):
             kind, task = path.name.removesuffix("_results.csv").split("_", 1)
             metric, higher = GEVAL_METRICS.get(kind.lower(), (None, True))

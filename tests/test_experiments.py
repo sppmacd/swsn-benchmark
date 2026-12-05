@@ -7,6 +7,7 @@ Every dataset x algorithm x seed is trained, scored and summarised in
 out/reports. The dummy dataset and algorithm check the whole chain in seconds.
 """
 
+import json
 import sys
 
 import pytest
@@ -49,6 +50,19 @@ def test_unprepared_dataset_is_reported(isolated, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         run(monkeypatch, "--datasets", "geonames_PL", "--algorithms", "random")
     assert "lemb_bench.prepare_geonames" in capsys.readouterr().out
+
+
+def test_benchmark_comes_from_the_manifest_not_the_name(isolated):
+    """A DBpedia prepared under another name (e.g. --hops 1) must still be scored with GEval."""
+    renamed = experiments.make_dummy(isolated / "processed" / "dbpedia_1hop")
+    assert not experiments.uses_geval(renamed)  # our own tasks: lemb_bench.evaluate
+    manifest = json.loads((renamed / "manifest.json").read_text(encoding="utf-8"))
+    (renamed / "manifest.json").write_text(json.dumps({**manifest, "benchmark": "GEval"}), encoding="utf-8")
+    assert experiments.uses_geval(renamed)
+    # Manifests from before the "benchmark" field: recognised by GEval's gold standards.
+    old = {**manifest, "sources": {"gold_standards": "submodules/Evaluation-Framework/evaluation_framework/*/data"}}
+    (renamed / "manifest.json").write_text(json.dumps(old), encoding="utf-8")
+    assert experiments.uses_geval(renamed)
 
 
 def test_unknown_algorithm_is_rejected(isolated, monkeypatch):
